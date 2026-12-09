@@ -8,7 +8,7 @@ jobs:
     steps:
       - name: Install HuggingFace Hub
         run: pip install huggingface_hub
-      - name: Mirror 4K and 8K Assets
+      - name: Mirror 4K and 8K Assets Fast
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
@@ -17,44 +17,42 @@ jobs:
           from huggingface_hub import HfApi
           api_hf = HfApi(token=os.environ["HF_TOKEN"])
           repo_id = "Shashipandey/polyhaven-4k"
-          
           base = "https://" + "api.polyhaven" + ".com/"
           req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
-          
-          # 1. 4K/8K HDRIs (100 Best)
-          os.makedirs("hdris", exist_ok=True)
-          for name in list(req(base + "assets?t=hdris").keys())[:100]:
+
+          def upload_now(local_path, repo_path):
+              api_hf.upload_file(path_or_fileobj=local_path, path_in_repo=repo_path, repo_id=repo_id, repo_type="dataset")
+              os.remove(local_path)
+
+          # 1. 4K HDRIs (30 Best)
+          for name in list(req(base + "assets?t=hdris").keys())[:30]:
               try:
                   d = req(base + f"files/{name}")
-                  url = d["hdri"].get("8k", d["hdri"].get("4k"))["exr"]["url"]
-                  urllib.request.urlretrieve(url, f"hdris/{name}_4k.exr")
+                  url = d["hdri"]["4k"]["exr"]["url"]
+                  urllib.request.urlretrieve(url, "temp.exr")
+                  upload_now("temp.exr", f"hdris/{name}_4k.exr")
               except: pass
-          api_hf.upload_folder(folder_path="hdris", path_in_repo="hdris", repo_id=repo_id, repo_type="dataset")
-          os.system("rm -rf hdris")
 
-          # 2. 4K/8K PBR Textures (100 Best)
-          os.makedirs("textures", exist_ok=True)
-          for name in list(req(base + "assets?t=textures").keys())[:100]:
+          # 2. 4K/8K PBR Textures (40 Best)
+          for name in list(req(base + "assets?t=textures").keys())[:40]:
               try:
                   d = req(base + f"files/{name}")
                   for m in ["Diffuse", "Rough", "nor_gl"]:
                       if m in d:
                           res = "8k" if "8k" in d[m] else "4k"
                           url = d[m][res]["jpg"]["url"]
-                          urllib.request.urlretrieve(url, f"textures/{name}_{m}_{res}.jpg")
+                          urllib.request.urlretrieve(url, "temp.jpg")
+                          upload_now("temp.jpg", f"textures/{name}_{m}_{res}.jpg")
               except: pass
-          api_hf.upload_folder(folder_path="textures", path_in_repo="textures", repo_id=repo_id, repo_type="dataset")
-          os.system("rm -rf textures")
 
-          # 3. 4K 3D Models (100 Best)
-          os.makedirs("models", exist_ok=True)
-          for name in list(req(base + "assets?t=models").keys())[:100]:
+          # 3. 4K 3D Models (30 Best)
+          for name in list(req(base + "assets?t=models").keys())[:30]:
               try:
                   d = req(base + f"files/{name}")
                   res = "4k" if "4k" in d["glb"] else "2k"
                   url = d["glb"][res]["glb"]["url"]
-                  urllib.request.urlretrieve(url, f"models/{name}_{res}.glb")
+                  urllib.request.urlretrieve(url, "temp.glb")
+                  upload_now("temp.glb", f"models/{name}_{res}.glb")
               except: pass
-          api_hf.upload_folder(folder_path="models", path_in_repo="models", repo_id=repo_id, repo_type="dataset")
           '
           
