@@ -1,39 +1,60 @@
-name: Download Poly Haven Assets
+name: Mirror 4K-8K Poly Haven to HuggingFace
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  download:
+  mirror:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Fetch Real HDRIs and Textures via API
+      - name: Install HuggingFace Hub
+        run: pip install huggingface_hub
+      - name: Mirror 4K and 8K Assets
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python3 -c '
           import urllib.request, json, os
-          os.makedirs("hdris", exist_ok=True)
-          os.makedirs("textures", exist_ok=True)
-          base = "https://" + "api.polyhaven" + ".com/files/"
-          req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
-          dl = lambda u, p: urllib.request.urlretrieve(u, p)
+          from huggingface_hub import HfApi
+          api_hf = HfApi(token=os.environ["HF_TOKEN"])
+          repo_id = "Shashipandey/polyhaven-4k"
           
-          for h in ["kloofendal_48d_partly_cloudy_puresky", "studio_small_09", "dikhololo_night"]:
-              data = req(base + h)
-              dl(data["hdri"]["1k"]["exr"]["url"], f"hdris/{h}.exr")
-              
-          for t in ["wood_floor", "concrete_floor_02", "red_brick_03"]:
-              data = req(base + t)
-              dl(data["Diffuse"]["1k"]["jpg"]["url"], f"textures/{t}_diff.jpg")
-              dl(data["Rough"]["1k"]["jpg"]["url"], f"textures/{t}_rough.jpg")
+          base = "https://" + "api.polyhaven" + ".com/"
+          req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
+          
+          # 1. 4K/8K HDRIs (100 Best)
+          os.makedirs("hdris", exist_ok=True)
+          for name in list(req(base + "assets?t=hdris").keys())[:100]:
+              try:
+                  d = req(base + f"files/{name}")
+                  url = d["hdri"].get("8k", d["hdri"].get("4k"))["exr"]["url"]
+                  urllib.request.urlretrieve(url, f"hdris/{name}_4k.exr")
+              except: pass
+          api_hf.upload_folder(folder_path="hdris", path_in_repo="hdris", repo_id=repo_id, repo_type="dataset")
+          os.system("rm -rf hdris")
+
+          # 2. 4K/8K PBR Textures (100 Best)
+          os.makedirs("textures", exist_ok=True)
+          for name in list(req(base + "assets?t=textures").keys())[:100]:
+              try:
+                  d = req(base + f"files/{name}")
+                  for m in ["Diffuse", "Rough", "nor_gl"]:
+                      if m in d:
+                          res = "8k" if "8k" in d[m] else "4k"
+                          url = d[m][res]["jpg"]["url"]
+                          urllib.request.urlretrieve(url, f"textures/{name}_{m}_{res}.jpg")
+              except: pass
+          api_hf.upload_folder(folder_path="textures", path_in_repo="textures", repo_id=repo_id, repo_type="dataset")
+          os.system("rm -rf textures")
+
+          # 3. 4K 3D Models (100 Best)
+          os.makedirs("models", exist_ok=True)
+          for name in list(req(base + "assets?t=models").keys())[:100]:
+              try:
+                  d = req(base + f"files/{name}")
+                  res = "4k" if "4k" in d["glb"] else "2k"
+                  url = d["glb"][res]["glb"]["url"]
+                  urllib.request.urlretrieve(url, f"models/{name}_{res}.glb")
+              except: pass
+          api_hf.upload_folder(folder_path="models", path_in_repo="models", repo_id=repo_id, repo_type="dataset")
           '
-      - name: Save to Repo
-        run: |
-          git config user.name "github-actions"
-          git config user.email "actions@github.com"
-          git add hdris textures
-          git commit -m "Added real Poly Haven HDRIs and Textures" || exit 0
-          git push
           
