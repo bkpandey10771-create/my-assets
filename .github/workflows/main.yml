@@ -1,0 +1,39 @@
+name: Download Poly Haven Assets
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Real HDRIs and Textures via API
+        run: |
+          python3 -c '
+          import urllib.request, json, os
+          os.makedirs("hdris", exist_ok=True)
+          os.makedirs("textures", exist_ok=True)
+          base = "https://" + "api.polyhaven" + ".com/files/"
+          req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
+          dl = lambda u, p: urllib.request.urlretrieve(u, p)
+          
+          for h in ["kloofendal_48d_partly_cloudy_puresky", "studio_small_09", "dikhololo_night"]:
+              data = req(base + h)
+              dl(data["hdri"]["1k"]["exr"]["url"], f"hdris/{h}.exr")
+              
+          for t in ["wood_floor", "concrete_floor_02", "red_brick_03"]:
+              data = req(base + t)
+              dl(data["Diffuse"]["1k"]["jpg"]["url"], f"textures/{t}_diff.jpg")
+              dl(data["Rough"]["1k"]["jpg"]["url"], f"textures/{t}_rough.jpg")
+          '
+      - name: Save to Repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add hdris textures
+          git commit -m "Added real Poly Haven HDRIs and Textures" || exit 0
+          git push
+          
