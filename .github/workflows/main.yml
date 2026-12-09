@@ -16,7 +16,10 @@ jobs:
           import urllib.request, json, os
           from huggingface_hub import HfApi
           api_hf = HfApi(token=os.environ["HF_TOKEN"])
-          repo_id = "Shashipandey/polyhaven-4k"
+          user = api_hf.whoami()["name"]
+          repo_id = f"{user}/polyhaven-4k"
+          print("Uploading to:", repo_id)
+          
           base = "https://" + "api.polyhaven" + ".com/"
           req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
 
@@ -31,7 +34,8 @@ jobs:
                   url = d["hdri"]["4k"]["exr"]["url"]
                   urllib.request.urlretrieve(url, "temp.exr")
                   upload_now("temp.exr", f"hdris/{name}_4k.exr")
-              except: pass
+              except Exception as e:
+                  print("HDRI ERR:", name, e)
 
           # 2. 4K/8K PBR Textures (40 Best)
           for name in list(req(base + "assets?t=textures").keys())[:40]:
@@ -43,7 +47,8 @@ jobs:
                           url = d[m][res]["jpg"]["url"]
                           urllib.request.urlretrieve(url, "temp.jpg")
                           upload_now("temp.jpg", f"textures/{name}_{m}_{res}.jpg")
-              except: pass
+              except Exception as e:
+                  print("TEX ERR:", name, e)
 
           # 3. 4K 3D Models (30 Best)
           for name in list(req(base + "assets?t=models").keys())[:30]:
@@ -53,6 +58,7 @@ jobs:
                   url = d["glb"][res]["glb"]["url"]
                   urllib.request.urlretrieve(url, "temp.glb")
                   upload_now("temp.glb", f"models/{name}_{res}.glb")
-              except: pass
+              except Exception as e:
+                  print("MOD ERR:", name, e)
           '
           
