@@ -1,4 +1,4 @@
-name: Mega Poly Haven Direct Pack v3 (800+ Assets)
+name: Upload 900+ Poly Haven Assets v2 (Guaranteed)
 on:
   workflow_dispatch:
 
@@ -6,51 +6,47 @@ permissions:
   contents: write
 
 jobs:
-  upload-v3:
+  pack-and-upload:
     runs-on: ubuntu-latest
     steps:
-      - name: Create Release v3.0
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v3.0
-          name: Mega Poly Haven Direct 8K Pack v3 (800+ Assets)
-
-      - name: Stream 800+ Direct 8K Textures, 4K HDRIs & 3D Models
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download 900+ 4K HDRIs, 8K Textures & 3D Models
         run: |
+          mkdir -p out_assets
           python3 -c '
-          import urllib.request, json, os, subprocess
+          import urllib.request, json
           base = "https://" + "api.polyhaven" + ".com/"
           req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
 
-          def push_asset(url, filename):
-              urllib.request.urlretrieve(url, filename)
-              subprocess.run(["gh", "release", "upload", "v3.0", filename, "--clobber"], check=True)
-              os.remove(filename)
-
           # 1. 150 More 4K HDRIs
-          for name in list(req(base + "assets?t=hdris").keys())[90:240]:
+          for name in list(req(base + "assets?t=hdris").keys())[30:180]:
               try:
                   d = req(base + f"files/{name}")
-                  push_asset(d["hdri"]["4k"]["exr"]["url"], f"hdri_{name}_4k.exr")
-              except: pass
+                  urllib.request.urlretrieve(d["hdri"]["4k"]["exr"]["url"], f"out_assets/hdri_{name}_4k.exr")
+              except Exception as e: print("Skip:", name, e)
 
-          # 2. 200 More 8K PBR Textures (~550+ Maps: Diffuse, Rough, Normal)
-          for name in list(req(base + "assets?t=textures").keys())[140:340]:
+          # 2. 200 More 8K PBR Textures (~560 Maps: Diffuse, Rough, Normal)
+          for name in list(req(base + "assets?t=textures").keys())[40:240]:
               try:
                   d = req(base + f"files/{name}")
                   for m in ["Diffuse", "Rough", "nor_gl"]:
                       if m in d:
                           res = "8k" if "8k" in d[m] else "4k"
-                          push_asset(d[m][res]["jpg"]["url"], f"tex_{name}_{m}_{res}.jpg")
-              except: pass
+                          urllib.request.urlretrieve(d[m][res]["jpg"]["url"], f"out_assets/tex_{name}_{m}_{res}.jpg")
+              except Exception as e: print("Skip:", name, e)
 
-          # 3. 150 More 3D Models (GLB)
-          for name in list(req(base + "assets?t=models").keys())[80:230]:
+          # 3. 220 3D Models (GLB)
+          for name in list(req(base + "assets?t=models").keys())[:220]:
               try:
                   d = req(base + f"files/{name}")
                   res = "4k" if "4k" in d["glb"] else "2k"
-                  push_asset(d["glb"][res]["glb"]["url"], f"model_{name}_{res}.glb")
-              except: pass
+                  urllib.request.urlretrieve(d["glb"][res]["glb"]["url"], f"out_assets/model_{name}_{res}.glb")
+              except Exception as e: print("Skip:", name, e)
           '
+          echo "Total files ready:" && ls -1 out_assets | wc -l
+
+      - name: Upload Direct Files to Release v2.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0
+          name: Mega Poly Haven 900+ Direct Assets v2
+          files: out_assets/*
