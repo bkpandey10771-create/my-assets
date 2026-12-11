@@ -1,4 +1,4 @@
-name: Mega Poly Haven Pack v2
+name: Direct Upload 8K Textures & 3D Models v2
 on:
   workflow_dispatch:
 
@@ -6,49 +6,51 @@ permissions:
   contents: write
 
 jobs:
-  mega-pack:
+  upload-direct:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch 400+ More 8K Textures, 4K HDRIs & 3D Models
+      - name: Create Release v2.0
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0
+          name: Mega Poly Haven Direct 8K Pack v2
+
+      - name: Stream Direct 8K Textures, 4K HDRIs & 3D Models
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 -c '
-          import urllib.request, json, os
-          for d in ["hdris_v2", "textures_v2", "models_v2"]: os.makedirs(d, exist_ok=True)
+          import urllib.request, json, os, subprocess
           base = "https://" + "api.polyhaven" + ".com/"
           req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
 
-          # 100 More 4K HDRIs
-          for name in list(req(base + "assets?t=hdris").keys())[30:130]:
+          def push_asset(url, filename):
+              urllib.request.urlretrieve(url, filename)
+              subprocess.run(["gh", "release", "upload", "v2.0", filename, "--clobber"], check=True)
+              os.remove(filename)
+
+          # 1. 60 More 4K HDRIs
+          for name in list(req(base + "assets?t=hdris").keys())[30:90]:
               try:
                   d = req(base + f"files/{name}")
-                  url = d["hdri"]["4k"]["exr"]["url"]
-                  urllib.request.urlretrieve(url, f"hdris_v2/{name}_4k.exr")
+                  push_asset(d["hdri"]["4k"]["exr"]["url"], f"hdri_{name}_4k.exr")
               except: pass
 
-          # 200 More 8K PBR Textures
-          for name in list(req(base + "assets?t=textures").keys())[40:240]:
+          # 2. 100 More 8K PBR Textures (Diffuse, Roughness, Normal)
+          for name in list(req(base + "assets?t=textures").keys())[40:140]:
               try:
                   d = req(base + f"files/{name}")
                   for m in ["Diffuse", "Rough", "nor_gl"]:
                       if m in d:
                           res = "8k" if "8k" in d[m] else "4k"
-                          url = d[m][res]["jpg"]["url"]
-                          urllib.request.urlretrieve(url, f"textures_v2/{name}_{m}_{res}.jpg")
+                          push_asset(d[m][res]["jpg"]["url"], f"tex_{name}_{m}_{res}.jpg")
               except: pass
 
-          # 100 3D Models (GLB)
-          for name in list(req(base + "assets?t=models").keys())[:100]:
+          # 3. 80 3D Models (GLB)
+          for name in list(req(base + "assets?t=models").keys())[:80]:
               try:
                   d = req(base + f"files/{name}")
                   res = "4k" if "4k" in d["glb"] else "2k"
-                  url = d["glb"][res]["glb"]["url"]
-                  urllib.request.urlretrieve(url, f"models_v2/{name}_{res}.glb")
+                  push_asset(d["glb"][res]["glb"]["url"], f"model_{name}_{res}.glb")
               except: pass
           '
-          zip -r -0 -s 1900m polyhaven_mega_v2.zip hdris_v2 textures_v2 models_v2
-      - name: Upload to GitHub Releases v2.0
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v2.0
-          name: Mega Poly Haven Pack v2 (400+ Assets)
-          files: polyhaven_mega_v2.z*
