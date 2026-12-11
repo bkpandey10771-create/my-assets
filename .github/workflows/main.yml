@@ -1,4 +1,4 @@
-name: Direct Upload 8K Textures & 3D Models v2
+name: Mega Poly Haven Direct Pack v3 (800+ Assets)
 on:
   workflow_dispatch:
 
@@ -6,16 +6,16 @@ permissions:
   contents: write
 
 jobs:
-  upload-direct:
+  upload-v3:
     runs-on: ubuntu-latest
     steps:
-      - name: Create Release v2.0
+      - name: Create Release v3.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0
-          name: Mega Poly Haven Direct 8K Pack v2
+          tag_name: v3.0
+          name: Mega Poly Haven Direct 8K Pack v3 (800+ Assets)
 
-      - name: Stream Direct 8K Textures, 4K HDRIs & 3D Models
+      - name: Stream 800+ Direct 8K Textures, 4K HDRIs & 3D Models
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -26,18 +26,18 @@ jobs:
 
           def push_asset(url, filename):
               urllib.request.urlretrieve(url, filename)
-              subprocess.run(["gh", "release", "upload", "v2.0", filename, "--clobber"], check=True)
+              subprocess.run(["gh", "release", "upload", "v3.0", filename, "--clobber"], check=True)
               os.remove(filename)
 
-          # 1. 60 More 4K HDRIs
-          for name in list(req(base + "assets?t=hdris").keys())[30:90]:
+          # 1. 150 More 4K HDRIs
+          for name in list(req(base + "assets?t=hdris").keys())[90:240]:
               try:
                   d = req(base + f"files/{name}")
                   push_asset(d["hdri"]["4k"]["exr"]["url"], f"hdri_{name}_4k.exr")
               except: pass
 
-          # 2. 100 More 8K PBR Textures (Diffuse, Roughness, Normal)
-          for name in list(req(base + "assets?t=textures").keys())[40:140]:
+          # 2. 200 More 8K PBR Textures (~550+ Maps: Diffuse, Rough, Normal)
+          for name in list(req(base + "assets?t=textures").keys())[140:340]:
               try:
                   d = req(base + f"files/{name}")
                   for m in ["Diffuse", "Rough", "nor_gl"]:
@@ -46,8 +46,8 @@ jobs:
                           push_asset(d[m][res]["jpg"]["url"], f"tex_{name}_{m}_{res}.jpg")
               except: pass
 
-          # 3. 80 3D Models (GLB)
-          for name in list(req(base + "assets?t=models").keys())[:80]:
+          # 3. 150 More 3D Models (GLB)
+          for name in list(req(base + "assets?t=models").keys())[80:230]:
               try:
                   d = req(base + f"files/{name}")
                   res = "4k" if "4k" in d["glb"] else "2k"
