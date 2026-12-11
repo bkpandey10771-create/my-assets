@@ -1,4 +1,4 @@
-name: Pack All HuggingFace Assets to GitHub Release
+name: Mega Poly Haven Pack v2
 on:
   workflow_dispatch:
 
@@ -6,23 +6,49 @@ permissions:
   contents: write
 
 jobs:
-  release-all:
+  mega-pack:
     runs-on: ubuntu-latest
     steps:
-      - name: Install Tools
-        run: pip install huggingface_hub
-      - name: Download All from HuggingFace and Zip
+      - name: Fetch 400+ More 8K Textures, 4K HDRIs & 3D Models
         run: |
           python3 -c '
-          from huggingface_hub import snapshot_download
-          snapshot_download(repo_id="Shashipandey/polyhaven-4k", repo_type="dataset", local_dir="all_assets")
+          import urllib.request, json, os
+          for d in ["hdris_v2", "textures_v2", "models_v2"]: os.makedirs(d, exist_ok=True)
+          base = "https://" + "api.polyhaven" + ".com/"
+          req = lambda u: json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"})).read())
+
+          # 100 More 4K HDRIs
+          for name in list(req(base + "assets?t=hdris").keys())[30:130]:
+              try:
+                  d = req(base + f"files/{name}")
+                  url = d["hdri"]["4k"]["exr"]["url"]
+                  urllib.request.urlretrieve(url, f"hdris_v2/{name}_4k.exr")
+              except: pass
+
+          # 200 More 8K PBR Textures
+          for name in list(req(base + "assets?t=textures").keys())[40:240]:
+              try:
+                  d = req(base + f"files/{name}")
+                  for m in ["Diffuse", "Rough", "nor_gl"]:
+                      if m in d:
+                          res = "8k" if "8k" in d[m] else "4k"
+                          url = d[m][res]["jpg"]["url"]
+                          urllib.request.urlretrieve(url, f"textures_v2/{name}_{m}_{res}.jpg")
+              except: pass
+
+          # 100 3D Models (GLB)
+          for name in list(req(base + "assets?t=models").keys())[:100]:
+              try:
+                  d = req(base + f"files/{name}")
+                  res = "4k" if "4k" in d["glb"] else "2k"
+                  url = d["glb"][res]["glb"]["url"]
+                  urllib.request.urlretrieve(url, f"models_v2/{name}_{res}.glb")
+              except: pass
           '
-          cd all_assets
-          zip -r -s 1800m ../polyhaven_full.zip hdris textures
-      - name: Upload to GitHub Releases
+          zip -r -0 -s 1900m polyhaven_mega_v2.zip hdris_v2 textures_v2 models_v2
+      - name: Upload to GitHub Releases v2.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0
-          name: Full Poly Haven 4K-8K Pack
-          files: polyhaven_full.z*
-          
+          tag_name: v2.0
+          name: Mega Poly Haven Pack v2 (400+ Assets)
+          files: polyhaven_mega_v2.z*
