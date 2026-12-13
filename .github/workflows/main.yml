@@ -1,5 +1,4 @@
 name: Download All Poly Haven Assets (Models + Textures + HDRIs)
-
 on:
   workflow_dispatch:
 
@@ -9,93 +8,77 @@ permissions:
 jobs:
   sync-all-assets:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
     steps:
       - name: Fetch All Models, PBR Textures & HDRIs (1k)
         run: |
           mkdir -p ph_models ph_textures ph_hdris
-          cat << 'EOF' > download.py
-          import urllib.request, json, os
-          from concurrent.futures import ThreadPoolExecutor
+          python3 -c '
+          import urllib.request, json
 
-          HEADERS = {'User-Agent': 'GitHubMasterSync/2.0'}
+          API = "https://" + "api.polyhaven" + ".com/"
 
           def get_json(url):
-              req = urllib.request.Request(url, headers=HEADERS)
-              with urllib.request.urlopen(req, timeout=25) as res:
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=30) as res:
                   return json.loads(res.read().decode())
 
-          def download_file(url, dest):
-              if not url or os.path.exists(dest):
-                  return
+          def download_file(url, path):
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=60) as res, open(path, "wb") as f:
+                  f.write(res.read())
+
+          catalog = {"models": [], "textures": [], "hdris": []}
+
+          for name in get_json(API + "assets?t=models"):
               try:
-                  req = urllib.request.Request(url, headers=HEADERS)
-                  with urllib.request.urlopen(req, timeout=30) as res, open(dest, 'wb') as f:
-                      f.write(res.read())
+                  files = get_json(API + f"files/{name}")
+                  url = files["glb"]["1k"]["glb"]["url"]
+                  out = f"ph_models/{name}.glb"
+                  download_file(url, out)
+                  catalog["models"].append({"name": name, "file": out})
               except Exception:
                   pass
 
-          # 1. ALL 3D MODELS (1k GLB)
-          models = get_json('https://polyhaven.com')
-          print(f"Fetching {len(models)} Models...")
-          def fetch_model(aid):
+          for name in get_json(API + "assets?t=textures"):
               try:
-                  files = get_json(f'https://polyhaven.com{aid}')
-                  url = files.get('glb', {}).get('1k', {}).get('glb', {}).get('url')
-                  download_file(url, f'ph_models/{aid}_1k.glb')
+                  files = get_json(API + f"files/{name}")
+                  entry = {"name": name, "maps": {}}
+                  for m in ["Diffuse", "Rough", "nor_gl"]:
+                      if m in files and "1k" in files[m] and "jpg" in files[m]["1k"]:
+                          url = files[m]["1k"]["jpg"]["url"]
+                          out = f"ph_textures/{name}_{m}.jpg"
+                          download_file(url, out)
+                          entry["maps"][m] = out
+                  if entry["maps"]:
+                      catalog["textures"].append(entry)
               except Exception:
                   pass
 
-          with ThreadPoolExecutor(max_workers=12) as ex:
-              ex.map(fetch_model, models.keys())
-
-          # 2. ALL PBR TEXTURES (1k JPG: Diffuse, Normal, Roughness, AO)
-          textures = get_json('https://polyhaven.com')
-          print(f"Fetching {len(textures)} PBR Textures...")
-          def fetch_texture(aid):
+          for name in get_json(API + "assets?t=hdris"):
               try:
-                  files = get_json(f'https://polyhaven.com{aid}')
-                  os.makedirs(f'ph_textures/{aid}', exist_ok=True)
-                  for map_type in ['Diffuse', 'nor_gl', 'Rough', 'AO']:
-                      url = files.get(map_type, {}).get('1k', {}).get('jpg', {}).get('url')
-                      if url:
-                          download_file(url, f'ph_textures/{aid}/{aid}_{map_type}_1k.jpg')
+                  files = get_json(API + f"files/{name}")
+                  url = files["hdri"]["1k"]["exr"]["url"]
+                  out = f"ph_hdris/{name}.exr"
+                  download_file(url, out)
+                  catalog["hdris"].append({"name": name, "file": out})
               except Exception:
                   pass
 
-          with ThreadPoolExecutor(max_workers=12) as ex:
-              ex.map(fetch_texture, textures.keys())
+          with open("catalog.json", "w") as f:
+              json.dump(catalog, f, indent=2)
+          print("Done:", len(catalog["models"]), "models,", len(catalog["textures"]), "textures,", len(catalog["hdris"]), "hdris")
+          '
 
-          # 3. ALL HDRIs (1k HDR)
-          hdris = get_json('https://polyhaven.com')
-          print(f"Fetching {len(hdris)} HDRIs...")
-          def fetch_hdri(aid):
-              try:
-                  files = get_json(f'https://polyhaven.com{aid}')
-                  url = files.get('hdri', {}).get('1k', {}).get('hdr', {}).get('url')
-                  download_file(url, f'ph_hdris/{aid}_1k.hdr')
-              except Exception:
-                  pass
-
-          with ThreadPoolExecutor(max_workers=12) as ex:
-              ex.map(fetch_hdri, hdris.keys())
-
-          print("All downloads finished!")
-          EOF
-          python3 download.py
-
-      - name: Create Catalog JSON & Split ZIPs (Under 1.8GB each)
+      - name: Create Catalog JSON & Split ZIPs (Under 1.9GB each)
         run: |
-          mkdir -p release_files
-          curl -H "User-Agent: GitHubMasterSync/2.0" "https://polyhaven.com" -o release_files/polyhaven_master_catalog.json
-          (cd ph_models && zip -r -s 1800m ../release_files/polyhaven_models_1k.zip .)
-          (cd ph_textures && zip -r -s 1800m ../release_files/polyhaven_textures_1k.zip .)
-          (cd ph_hdris && zip -r -s 1800m ../release_files/polyhaven_hdris_1k.zip .)
-          ls -lh release_files/
+          zip -r -s 1900m polyhaven_all_1k.zip catalog.json ph_models ph_textures ph_hdris
+          ls -lh polyhaven_all_1k.z*
 
       - name: Upload Everything to GitHub Release v2.1
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v2.1
-          name: "Poly Haven Complete Library (Models + PBR Textures + HDRIs)"
-          files: release_files/*
+          name: Complete Poly Haven 1K Library (Models + Textures + HDRIs)
+          files: |
+            catalog.json
+            polyhaven_all_1k.z*
