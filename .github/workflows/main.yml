@@ -1,4 +1,4 @@
-name: Download 8K Textures & 8K HDRIs (v3.0)
+name: Upload ALL 8K PBR Textures (v3.0)
 on:
   workflow_dispatch:
 
@@ -6,12 +6,12 @@ permissions:
   contents: write
 
 jobs:
-  fetch-8k:
+  fetch-all-8k-textures:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch 8K PBR Textures & 8K HDRIs
+      - name: Fetch All 8K PBR Textures
         run: |
-          mkdir -p ph_textures_8k ph_hdris_8k
+          mkdir -p ph_textures_8k
           python3 -c '
           import urllib.request, json
 
@@ -27,10 +27,8 @@ jobs:
               with urllib.request.urlopen(req, timeout=90) as res, open(path, "wb") as f:
                   f.write(res.read())
 
-          catalog_8k = {"textures_8k": [], "hdris_8k": []}
-
-          # 1. Top 120 8K PBR Textures (Diffuse, Rough, Normal)
-          for name in list(get_json(API + "assets?t=textures").keys())[:120]:
+          textures_8k = []
+          for name in get_json(API + "assets?t=textures"):
               try:
                   files = get_json(API + f"files/{name}")
                   entry = {"name": name, "maps": {}}
@@ -43,36 +41,24 @@ jobs:
                               download_file(url, out)
                               entry["maps"][m] = out
                   if entry["maps"]:
-                      catalog_8k["textures_8k"].append(entry)
+                      textures_8k.append(entry)
               except Exception:
                   pass
 
-          # 2. Top 80 8K HDRIs
-          for name in list(get_json(API + "assets?t=hdris").keys())[:80]:
-              try:
-                  files = get_json(API + f"files/{name}")
-                  res = "8k" if "8k" in files["hdri"] else "4k"
-                  url = files["hdri"][res]["exr"]["url"]
-                  out = f"ph_hdris_8k/{name}_{res}.exr"
-                  download_file(url, out)
-                  catalog_8k["hdris_8k"].append({"name": name, "res": res, "file": out})
-              except Exception:
-                  pass
-
-          with open("catalog_8k.json", "w") as f:
-              json.dump(catalog_8k, f, indent=2)
+          with open("textures_8k_catalog.json", "w") as f:
+              json.dump(textures_8k, f, indent=2)
+          print("Total 8K Texture Sets:", len(textures_8k))
           '
 
-      - name: Pack 8K Assets into Split ZIPs
+      - name: Pack All 8K Textures
         run: |
-          zip -r -0 -s 1900m polyhaven_8k_pack.zip catalog_8k.json ph_textures_8k ph_hdris_8k
-          ls -lh polyhaven_8k_pack.z*
+          zip -r -0 -s 1900m polyhaven_all_textures_8k.zip textures_8k_catalog.json ph_textures_8k
 
-      - name: Upload 8K Pack to GitHub Release v3.0
+      - name: Upload All 8K Textures to v3.0
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v3.0
-          name: Poly Haven Ultra 8K Textures & HDRIs
+          name: Complete Poly Haven 8K PBR Textures
           files: |
-            catalog_8k.json
-            polyhaven_8k_pack.z*
+            textures_8k_catalog.json
+            polyhaven_all_textures_8k.z*
