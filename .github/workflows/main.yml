@@ -1,4 +1,4 @@
-name: Download All Poly Haven 3D Models (4K Max)
+name: Download 8K Textures & 8K HDRIs (v3.0)
 on:
   workflow_dispatch:
 
@@ -6,14 +6,14 @@ permissions:
   contents: write
 
 jobs:
-  fetch-models:
+  fetch-8k:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch All 3D Models (4K GLTF + Textures)
+      - name: Fetch 8K PBR Textures & 8K HDRIs
         run: |
-          mkdir -p ph_models
+          mkdir -p ph_textures_8k ph_hdris_8k
           python3 -c '
-          import urllib.request, json, os
+          import urllib.request, json
 
           API = "https://" + "api.polyhaven" + ".com/"
 
@@ -23,41 +23,56 @@ jobs:
                   return json.loads(res.read().decode())
 
           def download_file(url, path):
-              os.makedirs(os.path.dirname(path), exist_ok=True)
               req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-              with urllib.request.urlopen(req, timeout=60) as res, open(path, "wb") as f:
+              with urllib.request.urlopen(req, timeout=90) as res, open(path, "wb") as f:
                   f.write(res.read())
 
-          models_catalog = []
-          for name in get_json(API + "assets?t=models"):
+          catalog_8k = {"textures_8k": [], "hdris_8k": []}
+
+          # 1. Top 120 8K PBR Textures (Diffuse, Rough, Normal)
+          for name in list(get_json(API + "assets?t=textures").keys())[:120]:
               try:
                   files = get_json(API + f"files/{name}")
-                  gltf_block = files.get("gltf", {})
-                  res = "4k" if "4k" in gltf_block else "2k"
-                  main_info = gltf_block[res]["gltf"]
-                  out_gltf = f"ph_models/{name}/{name}.gltf"
-                  download_file(main_info["url"], out_gltf)
-                  for rel_path, inc in main_info.get("include", {}).items():
-                      download_file(inc["url"], f"ph_models/{name}/{rel_path}")
-                  models_catalog.append({"name": name, "res": res, "file": out_gltf})
-              except Exception as e:
-                  print("Skip:", name, e)
+                  entry = {"name": name, "maps": {}}
+                  for m in ["Diffuse", "Rough", "nor_gl"]:
+                      if m in files:
+                          res = "8k" if "8k" in files[m] else "4k"
+                          if "jpg" in files[m][res]:
+                              url = files[m][res]["jpg"]["url"]
+                              out = f"ph_textures_8k/{name}_{m}_{res}.jpg"
+                              download_file(url, out)
+                              entry["maps"][m] = out
+                  if entry["maps"]:
+                      catalog_8k["textures_8k"].append(entry)
+              except Exception:
+                  pass
 
-          with open("models_catalog.json", "w") as f:
-              json.dump(models_catalog, f, indent=2)
-          print("Total 4K Models:", len(models_catalog))
+          # 2. Top 80 8K HDRIs
+          for name in list(get_json(API + "assets?t=hdris").keys())[:80]:
+              try:
+                  files = get_json(API + f"files/{name}")
+                  res = "8k" if "8k" in files["hdri"] else "4k"
+                  url = files["hdri"][res]["exr"]["url"]
+                  out = f"ph_hdris_8k/{name}_{res}.exr"
+                  download_file(url, out)
+                  catalog_8k["hdris_8k"].append({"name": name, "res": res, "file": out})
+              except Exception:
+                  pass
+
+          with open("catalog_8k.json", "w") as f:
+              json.dump(catalog_8k, f, indent=2)
           '
 
-      - name: Pack Models into Split ZIPs
+      - name: Pack 8K Assets into Split ZIPs
         run: |
-          zip -r -0 -s 1900m polyhaven_models_4k.zip models_catalog.json ph_models
-          ls -lh polyhaven_models_4k.z*
+          zip -r -0 -s 1900m polyhaven_8k_pack.zip catalog_8k.json ph_textures_8k ph_hdris_8k
+          ls -lh polyhaven_8k_pack.z*
 
-      - name: Upload 4K Models to GitHub Release v2.2
+      - name: Upload 8K Pack to GitHub Release v3.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2
-          name: Complete Poly Haven 3D Models (4K Max)
+          tag_name: v3.0
+          name: Poly Haven Ultra 8K Textures & HDRIs
           files: |
-            models_catalog.json
-            polyhaven_models_4k.z*
+            catalog_8k.json
+            polyhaven_8k_pack.z*
