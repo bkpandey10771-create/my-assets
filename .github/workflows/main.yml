@@ -1,4 +1,4 @@
-name: Download All Poly Haven Assets (Models + Textures + HDRIs)
+name: Download All Poly Haven 3D Models (4K Max)
 on:
   workflow_dispatch:
 
@@ -6,14 +6,14 @@ permissions:
   contents: write
 
 jobs:
-  sync-all-assets:
+  fetch-models:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch All Models, PBR Textures & HDRIs (1k)
+      - name: Fetch All 3D Models (4K GLTF + Textures)
         run: |
-          mkdir -p ph_models ph_textures ph_hdris
+          mkdir -p ph_models
           python3 -c '
-          import urllib.request, json
+          import urllib.request, json, os
 
           API = "https://" + "api.polyhaven" + ".com/"
 
@@ -23,62 +23,41 @@ jobs:
                   return json.loads(res.read().decode())
 
           def download_file(url, path):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
               req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
               with urllib.request.urlopen(req, timeout=60) as res, open(path, "wb") as f:
                   f.write(res.read())
 
-          catalog = {"models": [], "textures": [], "hdris": []}
-
+          models_catalog = []
           for name in get_json(API + "assets?t=models"):
               try:
                   files = get_json(API + f"files/{name}")
-                  url = files["glb"]["1k"]["glb"]["url"]
-                  out = f"ph_models/{name}.glb"
-                  download_file(url, out)
-                  catalog["models"].append({"name": name, "file": out})
-              except Exception:
-                  pass
+                  gltf_block = files.get("gltf", {})
+                  res = "4k" if "4k" in gltf_block else "2k"
+                  main_info = gltf_block[res]["gltf"]
+                  out_gltf = f"ph_models/{name}/{name}.gltf"
+                  download_file(main_info["url"], out_gltf)
+                  for rel_path, inc in main_info.get("include", {}).items():
+                      download_file(inc["url"], f"ph_models/{name}/{rel_path}")
+                  models_catalog.append({"name": name, "res": res, "file": out_gltf})
+              except Exception as e:
+                  print("Skip:", name, e)
 
-          for name in get_json(API + "assets?t=textures"):
-              try:
-                  files = get_json(API + f"files/{name}")
-                  entry = {"name": name, "maps": {}}
-                  for m in ["Diffuse", "Rough", "nor_gl"]:
-                      if m in files and "1k" in files[m] and "jpg" in files[m]["1k"]:
-                          url = files[m]["1k"]["jpg"]["url"]
-                          out = f"ph_textures/{name}_{m}.jpg"
-                          download_file(url, out)
-                          entry["maps"][m] = out
-                  if entry["maps"]:
-                      catalog["textures"].append(entry)
-              except Exception:
-                  pass
-
-          for name in get_json(API + "assets?t=hdris"):
-              try:
-                  files = get_json(API + f"files/{name}")
-                  url = files["hdri"]["1k"]["exr"]["url"]
-                  out = f"ph_hdris/{name}.exr"
-                  download_file(url, out)
-                  catalog["hdris"].append({"name": name, "file": out})
-              except Exception:
-                  pass
-
-          with open("catalog.json", "w") as f:
-              json.dump(catalog, f, indent=2)
-          print("Done:", len(catalog["models"]), "models,", len(catalog["textures"]), "textures,", len(catalog["hdris"]), "hdris")
+          with open("models_catalog.json", "w") as f:
+              json.dump(models_catalog, f, indent=2)
+          print("Total 4K Models:", len(models_catalog))
           '
 
-      - name: Create Catalog JSON & Split ZIPs (Under 1.9GB each)
+      - name: Pack Models into Split ZIPs
         run: |
-          zip -r -s 1900m polyhaven_all_1k.zip catalog.json ph_models ph_textures ph_hdris
-          ls -lh polyhaven_all_1k.z*
+          zip -r -0 -s 1900m polyhaven_models_4k.zip models_catalog.json ph_models
+          ls -lh polyhaven_models_4k.z*
 
-      - name: Upload Everything to GitHub Release v2.1
+      - name: Upload 4K Models to GitHub Release v2.2
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1
-          name: Complete Poly Haven 1K Library (Models + Textures + HDRIs)
+          tag_name: v2.2
+          name: Complete Poly Haven 3D Models (4K Max)
           files: |
-            catalog.json
-            polyhaven_all_1k.z*
+            models_catalog.json
+            polyhaven_models_4k.z*
