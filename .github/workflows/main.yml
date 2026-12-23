@@ -1,4 +1,4 @@
-name: Stream ALL 8K PBR Textures (v3.0)
+name: Stream ALL 8K HDRIs (v3.1)
 on:
   workflow_dispatch:
 
@@ -6,16 +6,16 @@ permissions:
   contents: write
 
 jobs:
-  stream-all-8k-textures:
+  stream-all-8k-hdris:
     runs-on: ubuntu-latest
     steps:
-      - name: Create Release v3.0
+      - name: Create Release v3.1
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0
-          name: Complete Poly Haven 8K PBR Textures
+          tag_name: v3.1
+          name: Complete Poly Haven 8K HDRIs
 
-      - name: Stream All 8K Textures in Batches (Zero Disk Fill)
+      - name: Stream All 8K HDRIs in Batches (Zero Disk Fill)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -39,42 +39,36 @@ jobs:
               files = glob.glob("batch/*")
               if not files:
                   return
-              zip_name = f"textures_8k_part_{batch_num:02d}.zip"
+              zip_name = f"hdris_8k_part_{batch_num:02d}.zip"
               subprocess.run(["zip", "-0", "-j", zip_name] + files, check=True)
-              subprocess.run(["gh", "release", "upload", "v3.0", zip_name, "--clobber"], check=True)
+              subprocess.run(["gh", "release", "upload", "v3.1", zip_name, "--clobber"], check=True)
               os.remove(zip_name)
               for f in files:
                   os.remove(f)
 
-          textures_8k = []
+          hdris_8k = []
           batch_num = 1
           count_in_batch = 0
 
-          for name in get_json(API + "assets?t=textures"):
+          for name in get_json(API + "assets?t=hdris"):
               try:
                   files = get_json(API + f"files/{name}")
-                  entry = {"name": name, "maps": {}, "part": f"textures_8k_part_{batch_num:02d}.zip"}
-                  for m in ["Diffuse", "Rough", "nor_gl"]:
-                      if m in files:
-                          res = "8k" if "8k" in files[m] else "4k"
-                          if "jpg" in files[m][res]:
-                              url = files[m][res]["jpg"]["url"]
-                              fname = f"{name}_{m}_{res}.jpg"
-                              download_file(url, f"batch/{fname}")
-                              entry["maps"][m] = fname
-                  if entry["maps"]:
-                      textures_8k.append(entry)
-                      count_in_batch += 1
-                      if count_in_batch >= 35:
-                          flush_batch(batch_num)
-                          batch_num += 1
-                          count_in_batch = 0
+                  res = "8k" if "8k" in files["hdri"] else "4k"
+                  url = files["hdri"][res]["exr"]["url"]
+                  fname = f"{name}_{res}.exr"
+                  download_file(url, f"batch/{fname}")
+                  hdris_8k.append({"name": name, "res": res, "file": fname, "part": f"hdris_8k_part_{batch_num:02d}.zip"})
+                  count_in_batch += 1
+                  if count_in_batch >= 15:
+                      flush_batch(batch_num)
+                      batch_num += 1
+                      count_in_batch = 0
               except Exception:
                   pass
 
           flush_batch(batch_num)
-          with open("textures_8k_catalog.json", "w") as f:
-              json.dump(textures_8k, f, indent=2)
-          subprocess.run(["gh", "release", "upload", "v3.0", "textures_8k_catalog.json", "--clobber"], check=True)
-          print("Done! Total 8K Texture Sets:", len(textures_8k))
+          with open("hdris_8k_catalog.json", "w") as f:
+              json.dump(hdris_8k, f, indent=2)
+          subprocess.run(["gh", "release", "upload", "v3.1", "hdris_8k_catalog.json", "--clobber"], check=True)
+          print("Done! Total 8K HDRIs:", len(hdris_8k))
           '
