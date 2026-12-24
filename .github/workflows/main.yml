@@ -1,4 +1,4 @@
-name: Stream ALL 8K HDRIs (v3.1)
+name: Full Poly Haven 8K Master Sync (v4.0)
 on:
   workflow_dispatch:
 
@@ -6,24 +6,34 @@ permissions:
   contents: write
 
 jobs:
-  stream-all-8k-hdris:
+  create-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Create Release v3.1
+      - name: Initialize Release v4.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.1
-          name: Complete Poly Haven 8K HDRIs
+          tag_name: v4.0
+          name: Complete Poly Haven 8K Library (All HDRIs + All Textures + All Models)
 
-      - name: Stream All 8K HDRIs in Batches (Zero Disk Fill)
+  sync-all-categories:
+    needs: create-release
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        category: [hdris, textures, models]
+    steps:
+      - name: Stream 100% ${{ matrix.category }} in Max 8K/4K Quality
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CAT: ${{ matrix.category }}
         run: |
           mkdir -p batch
           python3 -c '
           import urllib.request, json, os, subprocess, glob
 
           API = "https://" + "api.polyhaven" + ".com/"
+          CAT = os.environ["CAT"]
 
           def get_json(url):
               req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -31,44 +41,74 @@ jobs:
                   return json.loads(res.read().decode())
 
           def download_file(url, path):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
               req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-              with urllib.request.urlopen(req, timeout=90) as res, open(path, "wb") as f:
+              with urllib.request.urlopen(req, timeout=120) as res, open(path, "wb") as f:
                   f.write(res.read())
 
           def flush_batch(batch_num):
-              files = glob.glob("batch/*")
-              if not files:
+              items = os.listdir("batch")
+              if not items:
                   return
-              zip_name = f"hdris_8k_part_{batch_num:02d}.zip"
-              subprocess.run(["zip", "-0", "-j", zip_name] + files, check=True)
-              subprocess.run(["gh", "release", "upload", "v3.1", zip_name, "--clobber"], check=True)
-              os.remove(zip_name)
-              for f in files:
-                  os.remove(f)
+              zip_name = f"ph_{CAT}_8k_part_{batch_num:03d}.zip"
+              subprocess.run(["zip", "-r", "-0", zip_name, "."], cwd="batch", check=True)
+              subprocess.run(["gh", "release", "upload", "v4.0", f"batch/{zip_name}", "--clobber"], check=True)
+              subprocess.run(["rm", "-rf", "batch"], check=True)
+              os.makedirs("batch", exist_ok=True)
 
-          hdris_8k = []
+          catalog = []
           batch_num = 1
-          count_in_batch = 0
+          count = 0
+          all_assets = list(get_json(API + f"assets?t={CAT}").keys())
+          batch_limit = 5 if CAT == "hdris" else (12 if CAT == "textures" else 20)
 
-          for name in get_json(API + "assets?t=hdris"):
+          for name in all_assets:
               try:
                   files = get_json(API + f"files/{name}")
-                  res = "8k" if "8k" in files["hdri"] else "4k"
-                  url = files["hdri"][res]["exr"]["url"]
-                  fname = f"{name}_{res}.exr"
-                  download_file(url, f"batch/{fname}")
-                  hdris_8k.append({"name": name, "res": res, "file": fname, "part": f"hdris_8k_part_{batch_num:02d}.zip"})
-                  count_in_batch += 1
-                  if count_in_batch >= 15:
+                  part_zip = f"ph_{CAT}_8k_part_{batch_num:03d}.zip"
+
+                  if CAT == "hdris":
+                      res = "8k" if "8k" in files["hdri"] else "4k"
+                      url = files["hdri"][res]["exr"]["url"]
+                      fname = f"{name}_{res}.exr"
+                      download_file(url, f"batch/{fname}")
+                      catalog.append({"name": name, "res": res, "file": fname, "part": part_zip})
+
+                  elif CAT == "textures":
+                      entry = {"name": name, "maps": {}, "part": part_zip}
+                      for m in ["Diffuse", "Rough", "nor_gl"]:
+                          if m in files:
+                              res = "8k" if "8k" in files[m] else "4k"
+                              if "jpg" in files[m][res]:
+                                  url = files[m][res]["jpg"]["url"]
+                                  fname = f"{name}_{m}_{res}.jpg"
+                                  download_file(url, f"batch/{fname}")
+                                  entry["maps"][m] = fname
+                      if entry["maps"]:
+                          catalog.append(entry)
+
+                  elif CAT == "models":
+                      gltf_block = files.get("gltf", {})
+                      res = "4k" if "4k" in gltf_block else ("2k" if "2k" in gltf_block else "1k")
+                      main_info = gltf_block[res]["gltf"]
+                      out_gltf = f"{name}/{name}.gltf"
+                      download_file(main_info["url"], f"batch/{out_gltf}")
+                      for rel_path, inc in main_info.get("include", {}).items():
+                          download_file(inc["url"], f"batch/{name}/{rel_path}")
+                      catalog.append({"name": name, "res": res, "file": out_gltf, "part": part_zip})
+
+                  count += 1
+                  if count >= batch_limit:
                       flush_batch(batch_num)
                       batch_num += 1
-                      count_in_batch = 0
-              except Exception:
-                  pass
+                      count = 0
+              except Exception as e:
+                  print("Skip:", name, e)
 
           flush_batch(batch_num)
-          with open("hdris_8k_catalog.json", "w") as f:
-              json.dump(hdris_8k, f, indent=2)
-          subprocess.run(["gh", "release", "upload", "v3.1", "hdris_8k_catalog.json", "--clobber"], check=True)
-          print("Done! Total 8K HDRIs:", len(hdris_8k))
+          cat_file = f"catalog_{CAT}_8k.json"
+          with open(cat_file, "w") as f:
+              json.dump({"category": CAT, "total": len(catalog), "items": catalog}, f, indent=2)
+          subprocess.run(["gh", "release", "upload", "v4.0", cat_file, "--clobber"], check=True)
+          print(f"100% Finished {CAT}: {len(catalog)} items uploaded!")
           '
