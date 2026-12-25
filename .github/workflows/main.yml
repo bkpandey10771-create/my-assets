@@ -16,6 +16,7 @@ jobs:
       - name: Resume and Finish ${{ matrix.category }} in v4.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           CAT: ${{ matrix.category }}
         run: |
           mkdir -p batch
@@ -24,6 +25,7 @@ jobs:
 
           API = "https://" + "api.polyhaven" + ".com/"
           CAT = os.environ["CAT"]
+          REPO = os.environ["REPO"]
 
           def get_json(url):
               req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -36,8 +38,7 @@ jobs:
               with urllib.request.urlopen(req, timeout=120) as res, open(path, "wb") as f:
                   f.write(res.read())
 
-          # Check already uploaded zip parts in v4.0
-          res_list = subprocess.check_output(["gh", "release", "view", "v4.0", "--json", "assets"]).decode()
+          res_list = subprocess.check_output(["gh", "release", "view", "v4.0", "--repo", REPO, "--json", "assets"]).decode()
           prefix = f"ph_{CAT}_8k_part_"
           existing = [a["name"] for a in json.loads(res_list)["assets"] if a["name"].startswith(prefix)]
           done_batches = len(existing)
@@ -51,7 +52,7 @@ jobs:
                   return
               zip_name = f"ph_{CAT}_8k_part_{batch_num:03d}.zip"
               subprocess.run(["zip", "-r", "-0", zip_name, "."], cwd="batch", check=True)
-              subprocess.run(["gh", "release", "upload", "v4.0", f"batch/{zip_name}", "--clobber"], check=True)
+              subprocess.run(["gh", "release", "upload", "v4.0", f"batch/{zip_name}", "--repo", REPO, "--clobber"], check=True)
               subprocess.run(["rm", "-rf", "batch"], check=True)
               os.makedirs("batch", exist_ok=True)
 
@@ -89,10 +90,9 @@ jobs:
 
           flush_batch(batch_num)
 
-          # Upload complete master catalog for this category
           cat_file = f"catalog_{CAT}_8k.json"
           with open(cat_file, "w") as f:
               json.dump({"category": CAT, "total_assets": len(all_assets), "names": all_assets, "total_parts": batch_num}, f, indent=2)
-          subprocess.run(["gh", "release", "upload", "v4.0", cat_file, "--clobber"], check=True)
+          subprocess.run(["gh", "release", "upload", "v4.0", cat_file, "--repo", REPO, "--clobber"], check=True)
           print(f"100% Finished {CAT}! Total {len(all_assets)} items complete.")
           '
