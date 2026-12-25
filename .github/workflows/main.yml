@@ -1,4 +1,4 @@
-name: Full Poly Haven 8K Master Sync (v4.0)
+name: Resume & Finish Remaining 8K Assets (v4.0)
 on:
   workflow_dispatch:
 
@@ -6,31 +6,21 @@ permissions:
   contents: write
 
 jobs:
-  create-release:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Initialize Release v4.0
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v4.0
-          name: Complete Poly Haven 8K Library (All HDRIs + All Textures + All Models)
-
-  sync-all-categories:
-    needs: create-release
+  resume-all-categories:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         category: [hdris, textures, models]
     steps:
-      - name: Stream 100% ${{ matrix.category }} in Max 8K/4K Quality
+      - name: Resume and Finish ${{ matrix.category }} in v4.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CAT: ${{ matrix.category }}
         run: |
           mkdir -p batch
           python3 -c '
-          import urllib.request, json, os, subprocess, glob
+          import urllib.request, json, os, subprocess
 
           API = "https://" + "api.polyhaven" + ".com/"
           CAT = os.environ["CAT"]
@@ -46,6 +36,15 @@ jobs:
               with urllib.request.urlopen(req, timeout=120) as res, open(path, "wb") as f:
                   f.write(res.read())
 
+          # Check already uploaded zip parts in v4.0
+          res_list = subprocess.check_output(["gh", "release", "view", "v4.0", "--json", "assets"]).decode()
+          prefix = f"ph_{CAT}_8k_part_"
+          existing = [a["name"] for a in json.loads(res_list)["assets"] if a["name"].startswith(prefix)]
+          done_batches = len(existing)
+          batch_limit = 5 if CAT == "hdris" else (12 if CAT == "textures" else 20)
+          skip_count = done_batches * batch_limit
+          print(f"[{CAT}] Already uploaded {done_batches} batches (~{skip_count} items). Resuming remaining...")
+
           def flush_batch(batch_num):
               items = os.listdir("batch")
               if not items:
@@ -56,46 +55,29 @@ jobs:
               subprocess.run(["rm", "-rf", "batch"], check=True)
               os.makedirs("batch", exist_ok=True)
 
-          catalog = []
-          batch_num = 1
-          count = 0
           all_assets = list(get_json(API + f"assets?t={CAT}").keys())
-          batch_limit = 5 if CAT == "hdris" else (12 if CAT == "textures" else 20)
+          batch_num = done_batches + 1
+          count = 0
 
-          for name in all_assets:
+          for name in all_assets[skip_count:]:
               try:
                   files = get_json(API + f"files/{name}")
-                  part_zip = f"ph_{CAT}_8k_part_{batch_num:03d}.zip"
-
                   if CAT == "hdris":
                       res = "8k" if "8k" in files["hdri"] else "4k"
-                      url = files["hdri"][res]["exr"]["url"]
-                      fname = f"{name}_{res}.exr"
-                      download_file(url, f"batch/{fname}")
-                      catalog.append({"name": name, "res": res, "file": fname, "part": part_zip})
-
+                      download_file(files["hdri"][res]["exr"]["url"], f"batch/{name}_{res}.exr")
                   elif CAT == "textures":
-                      entry = {"name": name, "maps": {}, "part": part_zip}
                       for m in ["Diffuse", "Rough", "nor_gl"]:
                           if m in files:
                               res = "8k" if "8k" in files[m] else "4k"
                               if "jpg" in files[m][res]:
-                                  url = files[m][res]["jpg"]["url"]
-                                  fname = f"{name}_{m}_{res}.jpg"
-                                  download_file(url, f"batch/{fname}")
-                                  entry["maps"][m] = fname
-                      if entry["maps"]:
-                          catalog.append(entry)
-
+                                  download_file(files[m][res]["jpg"]["url"], f"batch/{name}_{m}_{res}.jpg")
                   elif CAT == "models":
                       gltf_block = files.get("gltf", {})
                       res = "4k" if "4k" in gltf_block else ("2k" if "2k" in gltf_block else "1k")
                       main_info = gltf_block[res]["gltf"]
-                      out_gltf = f"{name}/{name}.gltf"
-                      download_file(main_info["url"], f"batch/{out_gltf}")
+                      download_file(main_info["url"], f"batch/{name}/{name}.gltf")
                       for rel_path, inc in main_info.get("include", {}).items():
                           download_file(inc["url"], f"batch/{name}/{rel_path}")
-                      catalog.append({"name": name, "res": res, "file": out_gltf, "part": part_zip})
 
                   count += 1
                   if count >= batch_limit:
@@ -106,9 +88,11 @@ jobs:
                   print("Skip:", name, e)
 
           flush_batch(batch_num)
+
+          # Upload complete master catalog for this category
           cat_file = f"catalog_{CAT}_8k.json"
           with open(cat_file, "w") as f:
-              json.dump({"category": CAT, "total": len(catalog), "items": catalog}, f, indent=2)
+              json.dump({"category": CAT, "total_assets": len(all_assets), "names": all_assets, "total_parts": batch_num}, f, indent=2)
           subprocess.run(["gh", "release", "upload", "v4.0", cat_file, "--clobber"], check=True)
-          print(f"100% Finished {CAT}: {len(catalog)} items uploaded!")
+          print(f"100% Finished {CAT}! Total {len(all_assets)} items complete.")
           '
